@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from config import LabConfig, load_config
-from memory_store import estimate_tokens
+from memory_store import SYSTEM_PROMPT, answer_from_facts, estimate_tokens, estimate_messages_tokens, extract_profile_updates, merge_facts
 from model_provider import build_chat_model
 
 
@@ -46,15 +46,17 @@ class BaselineAgent:
         - có thể thêm key khác, ví dụ `"prompt_tokens"`, `"mode"`
         """
 
-        raise NotImplementedError
+        if self.langchain_agent is not None:  # live mode chưa triển khai (bonus)
+            raise NotImplementedError("Live mode is not implemented in this submission.")
+        return self._reply_offline(thread_id, message)
 
     def token_usage(self, thread_id: str) -> int:
-        # TODO CP2: return cumulative agent token count for one thread.
-        raise NotImplementedError
+        session = self.sessions.get(thread_id)
+        return session.token_usage if session else 0
 
     def prompt_token_usage(self, thread_id: str) -> int:
-        # TODO CP2: estimate how much prompt context this baseline kept processing.
-        raise NotImplementedError
+        session = self.sessions.get(thread_id)
+        return session.prompt_tokens_processed if session else 0
 
     def compaction_count(self, thread_id: str) -> int:
         # Baseline has no compact memory.
@@ -74,7 +76,22 @@ class BaselineAgent:
         - Never remember facts across different thread ids
         """
 
-        raise NotImplementedError
+        session = self.sessions.setdefault(thread_id, SessionState())
+        session.messages.append({"role": "user", "content": message})
+        # Prompt = system + TOÀN BỘ lịch sử thread (gồm user hiện tại) -> tăng tuyến tính mỗi lượt.
+        prompt_tokens = estimate_tokens(SYSTEM_PROMPT) + estimate_messages_tokens(session.messages)
+
+        # Within-session memory: chỉ đọc fact từ tin user của chính thread này.
+        facts: dict[str, str] = {}
+        for item in session.messages:
+            if item["role"] == "user":
+                facts = merge_facts(facts, extract_profile_updates(item["content"]))
+        response = answer_from_facts(message, facts, "phiên hiện tại") or "Đã ghi nhận trong phiên này."
+
+        session.messages.append({"role": "assistant", "content": response})
+        session.token_usage += estimate_tokens(message) + estimate_tokens(response)
+        session.prompt_tokens_processed += prompt_tokens
+        return {"response": response, "prompt_tokens": prompt_tokens, "mode": "offline"}
 
     def _maybe_build_langchain_agent(self):
         """TUỲ CHỌN (bonus live mode) — bỏ qua được nếu chỉ làm offline.
