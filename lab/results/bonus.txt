@@ -1,0 +1,92 @@
+# Bonus B1/B2 evidence (offline, commit 4351111)
+
+## pytest lab/tests/student/test_bonus.py -v
+lab/tests/student/test_bonus.py::test_unseen_phrasings[T\xf4i l\xe0 Nam, n\u0103m nay 25 tu\u1ed5i.-expected0] PASSED [  5%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[G\u1ecdi m\xecnh l\xe0 Tu\u1ea5n nh\xe9.-expected1] PASSED [ 10%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[Ch\xe0o b\u1ea1n, m\xecnh l\xe0 Linh.-expected2] PASSED [ 15%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[M\xecnh \u0111\xe3 chuy\u1ec3n nh\xe0 ra H\xe0 N\u1ed9i r\u1ed3i.-expected3] PASSED [ 20%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[M\xecnh d\u1ecdn v\u1ec1 Quy Nh\u01a1n r\u1ed3i.-expected4] PASSED [ 25%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[M\xecnh s\u1ed1ng t\u1ea1i H\u1ea3i Ph\xf2ng.-expected5] PASSED [ 30%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[Hi\u1ec7n m\xecnh l\xe0 data engineer.-expected6] PASSED [ 35%]
+lab/tests/student/test_bonus.py::test_unseen_phrasings[M\xecnh kh\xf4ng \u1edf Hu\u1ebf n\u1eefa, gi\u1edd \u1edf Vinh.-expected7] PASSED [ 40%]
+lab/tests/student/test_bonus.py::test_name_is_not_confused_with_role_or_place[M\xecnh l\xe0 MLOps engineer.] PASSED [ 45%]
+lab/tests/student/test_bonus.py::test_name_is_not_confused_with_role_or_place[M\xecnh l\xe0 ng\u01b0\u1eddi Hu\u1ebf.] PASSED [ 50%]
+lab/tests/student/test_bonus.py::test_name_is_not_confused_with_role_or_place[M\xecnh \u0111i du l\u1ecbch \u0110\xe0 L\u1ea1t tu\u1ea7n tr\u01b0\u1edbc.] PASSED [ 55%]
+lab/tests/student/test_bonus.py::test_name_is_not_confused_with_role_or_place[B\u1ea1n l\xe0 ai?] PASSED [ 60%]
+lab/tests/student/test_bonus.py::test_confidence_levels_are_ordered PASSED [ 65%]
+lab/tests/student/test_bonus.py::test_threshold_filters_hedged_statements[M\xecnh \u0111ang c\xe2n nh\u1eafc chuy\u1ec3n t\u1edbi \u0110\xe0 L\u1ea1t.] PASSED [ 70%]
+lab/tests/student/test_bonus.py::test_threshold_filters_hedged_statements[C\xf3 l\u1ebd n\u0103m sau m\xecnh s\u1ebd chuy\u1ec3n sang l\xe0m data engineer.] PASSED [ 75%]
+lab/tests/student/test_bonus.py::test_threshold_filters_hedged_statements[H\xecnh nh\u01b0 m\xecnh s\u1ebd s\u1ed1ng \u1edf Tokyo.] PASSED [ 80%]
+lab/tests/student/test_bonus.py::test_threshold_before_after_on_agent PASSED [ 85%]
+lab/tests/student/test_bonus.py::test_decay_forgets_unreinforced_fact_after_n_turns PASSED [ 90%]
+lab/tests/student/test_bonus.py::test_decay_keeps_reinforced_fact PASSED [ 95%]
+lab/tests/student/test_bonus.py::test_decay_disabled_by_default PASSED   [100%]
+============================= 20 passed in 0.20s ==============================
+
+## python lab/src/benchmark.py --confidence 0
+Config: compact_threshold_tokens=600, compact_keep_messages=4, confidence_threshold=0.0, decay_after_turns=off, mode=offline
+
+## Standard benchmark (10 conversations, 101 turns, 14 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2657 | 14339 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2776 | 26895 | 1.000 | 5.00 | 521 | 0 |
+
+## Long-context stress benchmark (1 conversations, 16 turns, 3 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2617 | 22294 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2671 | 9232 | 1.000 | 5.00 | 368 | 11 |
+
+## python lab/src/benchmark.py --confidence 0.7
+Config: compact_threshold_tokens=600, compact_keep_messages=4, confidence_threshold=0.7, decay_after_turns=off, mode=offline
+
+## Standard benchmark (10 conversations, 101 turns, 14 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2657 | 14339 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2776 | 26895 | 1.000 | 5.00 | 521 | 0 |
+
+## Long-context stress benchmark (1 conversations, 16 turns, 3 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2617 | 22294 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2671 | 9232 | 1.000 | 5.00 | 368 | 11 |
+
+## python lab/src/benchmark.py --decay-after 10
+Config: compact_threshold_tokens=600, compact_keep_messages=4, confidence_threshold=0.7, decay_after_turns=10, mode=offline
+
+## Standard benchmark (10 conversations, 101 turns, 14 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2657 | 14339 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2758 | 21465 | 0.857 | 4.27 | 226 | 0 |
+
+## Long-context stress benchmark (1 conversations, 16 turns, 3 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2617 | 22294 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2671 | 9200 | 1.000 | 5.00 | 293 | 11 |
+
+## python lab/src/benchmark.py --decay-after 30
+Config: compact_threshold_tokens=600, compact_keep_messages=4, confidence_threshold=0.7, decay_after_turns=30, mode=offline
+
+## Standard benchmark (10 conversations, 101 turns, 14 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2657 | 14339 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2774 | 25350 | 0.893 | 4.43 | 434 | 0 |
+
+## Long-context stress benchmark (1 conversations, 16 turns, 3 recall questions)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 2617 | 22294 | 0.000 | 1.00 | 0 | 0 |
+| Advanced | 2671 | 9232 | 1.000 | 5.00 | 368 | 11 |

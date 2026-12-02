@@ -1,11 +1,11 @@
-Config: compact_threshold_tokens=600, compact_keep_messages=4, mode=offline
+Config: compact_threshold_tokens=600, compact_keep_messages=4, confidence_threshold=0.7, decay_after_turns=off, mode=offline
 
 ## Standard benchmark (10 conversations, 101 turns, 14 recall questions)
 
 | Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline | 2657 | 14339 | 0.000 | 1.00 | 0 | 0 |
-| Advanced | 2760 | 26797 | 1.000 | 5.00 | 521 | 0 |
+| Advanced | 2776 | 26895 | 1.000 | 5.00 | 521 | 0 |
 
 ## Long-context stress benchmark (1 conversations, 16 turns, 3 recall questions)
 
