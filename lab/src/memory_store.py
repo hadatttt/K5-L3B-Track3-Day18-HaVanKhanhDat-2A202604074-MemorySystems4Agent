@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -146,6 +147,29 @@ class UserProfileStore:
             self.write_text(user_id, text + new_line + "\n")
         return changed
 
+    def delete_fact(self, user_id: str, key: str) -> bool:
+        facts = parse_profile_facts(self.read_text(user_id))
+        if key not in facts:
+            return False
+        line = render_fact_line(key, facts[key])
+        return self.edit_text(user_id, line + "\n", "") or self.edit_text(user_id, line, "")
+
+    # --- bonus B2: metadata cho memory decay (đồng hồ logic theo lượt, xác định) ---
+
+    def meta_path(self, user_id: str) -> Path:
+        return self.path_for(user_id).with_name("memory_meta.json")
+
+    def read_meta(self, user_id: str) -> dict:
+        path = self.meta_path(user_id)
+        if not path.exists():
+            return {"turn": 0, "facts": {}}
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def write_meta(self, user_id: str, meta: dict) -> None:
+        path = self.meta_path(user_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(meta, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
 
 def render_fact_line(key: str, value: str) -> str:
     label = PROFILE_FIELDS.get(key, key)
@@ -214,13 +238,26 @@ _NOISE = re.compile(
 )
 _NEGATION = re.compile(r"\b(?:không|chẳng|chưa|đừng|thôi|hết)\b", re.IGNORECASE)
 
-_LOC_CUE = re.compile(
-    r"(?:\bở|\bsống|\btại|\bsang|chuyển (?:đến|tới|về)|nơi ở(?: hiện tại)?(?: là)?)$", re.IGNORECASE
+# Từ dẫn rõ ràng về nơi ở -> độ tin cậy cao; "ở/tại/sang" trần -> trung bình.
+_MOVE = r"(?:chuyển|dọn)(?: nhà)?(?: sang| ra| vào| về| đến| tới)(?: sống)?(?: ở)?"
+_LOC_STRONG = re.compile(
+    r"(?:\bsống(?: ở| tại)?|đang ở|hiện ở|giờ ở|vẫn ở|" + _MOVE + r"|nơi ở(?: hiện tại)?(?: là)?)$", re.IGNORECASE
 )
+_LOC_WEAK = re.compile(r"(?:\bở|\btại|\bsang)$", re.IGNORECASE)
 _LOC_FALLBACK = re.compile(
-    r"(?:sống ở|đang ở|hiện ở|chuyển (?:đến|tới)(?: sống)?(?: ở)?)\s+"
+    r"(?:sống ở|đang ở|hiện ở|" + _MOVE + r")\s+"
     r"((?:[A-ZĐ][\wÀ-ỹ.]*)(?:\s+[A-ZĐ][\wÀ-ỹ.]*){0,3})"
 )
+
+# Bonus B1: câu rào đón / dự định -> giảm độ tin cậy, không ghi đè fact chắc chắn.
+_HEDGE = re.compile(
+    r"hình như|có lẽ|chắc là|có thể sẽ|cân nhắc|dự định|biết đâu|đang nghĩ|nghĩ đến|ước gì|"
+    r"\bsắp\s+(?:chuyển|đi|làm|đổi)|\btính\s+(?:chuyển|đổi|làm|sang)|muốn (?:chuyển|làm|sống|đổi)",
+    re.IGNORECASE,
+)
+HEDGE_PENALTY = 0.3
+DEFAULT_MIN_CONFIDENCE = 0.7
+CONF_STRONG, CONF_WEAK, CONF_EXPLICIT = 0.9, 0.75, 0.85
 
 _ROLE_EN = re.compile(
     r"(?<!\w)((?:[A-Za-z][A-Za-z0-9+#./-]*\s+){0,2}"
@@ -233,13 +270,20 @@ _ROLE_VI = re.compile(
     re.IGNORECASE,
 )
 _ASCII_VI_STOP = {"sang", "cho", "con", "anh", "em", "chi", "ban", "hay", "nhu", "the", "thanh", "mot", "vai", "tro"}
+_ROLE_STRONG = re.compile(
+    r"(?:nghề(?: nghiệp)?(?: của (?:mình|tôi))?(?: hiện tại)?(?: vẫn)? là|làm nghề|chuyển sang(?: làm)?|"
+    r"giờ (?:làm|là)|hiện (?:mình |tôi )?(?:đang )?(?:là|làm))$",
+    re.IGNORECASE,
+)
 _ROLE_CUE = re.compile(r"(?:\blàm|\blà|nghề|\bsang|\bthành)(?:\s+nghề)?$", re.IGNORECASE)
 
 _NAME = re.compile(
-    r"(?:(?:mình|tôi|em|tớ|tui)\s+tên\s+là|tên\s+(?:của\s+)?(?:mình|tôi|em|tớ)\s+là|(?:mình|tôi|em)\s+là\s+bạn)\s+"
-    r"([^,.;!?:]+)",
+    r"(?:(?:mình|tôi|em|tớ|tui)\s+tên\s+là|tên\s+(?:của\s+)?(?:mình|tôi|em|tớ)\s+là)\s+([^,.;!?:]+)",
     re.IGNORECASE,
 )
+_NAME_CALL = re.compile(r"(?:gọi|kêu)\s+(?:mình|tôi|em|tớ)\s+là\s+([^,.;!?:]+)", re.IGNORECASE)
+# "Tôi là Nam" ở đầu mệnh đề: chỉ nhận khi giá trị viết hoa và không phải nghề/địa danh.
+_NAME_IS = re.compile(r"^(?i:(?:chào bạn\s+)?(?:mình|tôi|em|tớ)\s+là)\s+([A-ZĐ][^,.;!?:]*)")
 _NAME_STOP = re.compile(r"\s+(?:và|nhé|nha|hiện|đang|ở|làm|năm nay)\b.*$", re.IGNORECASE)
 
 _DRINK = re.compile(
@@ -284,11 +328,17 @@ def _clean_value(value: str, max_words: int = 6) -> str:
     return value
 
 
-def _positive(clause: str, start: int, cue: re.Pattern[str]) -> bool:
+def _cue_confidence(clause: str, start: int, strong: re.Pattern[str], weak: re.Pattern[str]) -> float:
+    """0 nếu bị phủ định / không có từ dẫn; CONF_STRONG hoặc CONF_WEAK theo loại từ dẫn."""
+
     before = clause[:start].rstrip()
     if _NEGATION.search(before):
-        return False
-    return bool(cue.search(before))
+        return 0.0
+    if strong.search(before):
+        return CONF_STRONG
+    if weak.search(before):
+        return CONF_WEAK
+    return 0.0
 
 
 def _location_candidates(clause: str) -> list[tuple[int, str]]:
@@ -300,16 +350,17 @@ def _location_candidates(clause: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def _extract_location(sentence: str) -> str | None:
+def _extract_location(sentence: str) -> list[tuple[str, float]]:
     if _CONDITIONAL.match(sentence):
-        return None
-    result = None
+        return []
+    result = []
     for clause in _clauses(sentence):
         if _NOISE.search(clause):
             continue
         for pos, name in _location_candidates(clause):
-            if _positive(clause, pos, _LOC_CUE):
-                result = name
+            confidence = _cue_confidence(clause, pos, _LOC_STRONG, _LOC_WEAK)
+            if confidence:
+                result.append((name, confidence))
     return result
 
 
@@ -327,16 +378,36 @@ def _role_candidates(clause: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def _extract_profession(sentence: str) -> str | None:
+def _extract_profession(sentence: str) -> list[tuple[str, float]]:
     if _CONDITIONAL.match(sentence):
-        return None
-    result = None
+        return []
+    result = []
     for clause in _clauses(sentence):
         if _NOISE.search(clause):
             continue
         for pos, role in _role_candidates(clause):
-            if _positive(clause, pos, _ROLE_CUE):
-                result = role
+            confidence = _cue_confidence(clause, pos, _ROLE_STRONG, _ROLE_CUE)
+            if confidence:
+                result.append((role, confidence))
+    return result
+
+
+def _extract_name(sentence: str) -> list[tuple[str, float]]:
+    result = []
+    for pattern, confidence in ((_NAME, 0.95), (_NAME_CALL, CONF_EXPLICIT)):
+        for match in pattern.finditer(sentence):
+            # Cắt đuôi "và mình đang sống ở..." TRƯỚC khi kiểm tra độ dài tên.
+            name = _clean_value(_NAME_STOP.sub("", match.group(1)), max_words=5)
+            if name:
+                result.append((name, confidence))
+    if not result:
+        for clause in _clauses(sentence):
+            match = _NAME_IS.match(clause)
+            if not match:
+                continue
+            name = _clean_value(_NAME_STOP.sub("", match.group(1)), max_words=3)
+            if name and not (_role_candidates(name) or find_known_locations(name) or _NEGATION.search(name)):
+                result.append((name, CONF_WEAK))
     return result
 
 
@@ -385,44 +456,50 @@ def _first_value(pattern: re.Pattern[str], sentence: str, max_words: int = 6) ->
     return None
 
 
-def extract_profile_updates(message: str) -> dict[str, str]:
-    """Tách fact ổn định từ câu khẳng định của user; bỏ câu hỏi, câu điều kiện và nhiễu.
+def extract_profile_candidates(message: str) -> list[tuple[str, str, float]]:
+    """Mọi ứng viên fact theo thứ tự xuất hiện: (field, value, confidence trong 0–1).
 
-    Trong cùng một message, fact xuất hiện sau thắng (correction "giờ chuyển sang ...").
+    Câu hỏi bị bỏ; câu rào đón/dự định ("có lẽ", "đang cân nhắc chuyển...") bị trừ
+    HEDGE_PENALTY cho các field sự thật (không áp cho style/interests vốn là mong muốn).
     """
 
-    facts: dict[str, str] = {}
+    candidates: list[tuple[str, str, float]] = []
     for sentence in split_sentences(message):
         if is_query(sentence):
             continue
-        for match in _NAME.finditer(sentence):
-            # Cắt đuôi "và mình đang sống ở..." TRƯỚC khi kiểm tra độ dài tên.
-            name = _clean_value(_NAME_STOP.sub("", match.group(1)), max_words=5)
-            if name:
-                facts["name"] = name
-                break
-        location = _extract_location(sentence)
-        if location:
-            facts["location"] = location
-        profession = _extract_profession(sentence)
-        if profession:
-            facts["profession"] = profession
+        penalty = HEDGE_PENALTY if _HEDGE.search(sentence) else 0.0
+        found: list[tuple[str, str, float]] = []
+        found += [("name", v, c) for v, c in _extract_name(sentence)[:1]]
+        found += [("location", v, c) for v, c in _extract_location(sentence)]
+        found += [("profession", v, c) for v, c in _extract_profession(sentence)]
+        for key, pattern in (("favorite_drink", _DRINK), ("favorite_food", _FOOD), ("pet", _PET)):
+            if key == "pet" and _CONDITIONAL.match(sentence):
+                continue
+            value = _first_value(pattern, sentence)
+            if value:
+                found.append((key, value, CONF_EXPLICIT))
+        candidates += [(k, v, round(max(0.0, c - penalty), 2)) for k, v, c in found]
         style = _extract_style(sentence)
         if style:
-            facts["response_style"] = merge_fact_value("response_style", facts.get("response_style"), style)
+            candidates.append(("response_style", style, CONF_EXPLICIT))
         interests = _extract_interests(sentence)
         if interests:
-            facts["interests"] = merge_fact_value("interests", facts.get("interests"), interests)
-        drink = _first_value(_DRINK, sentence)
-        if drink:
-            facts["favorite_drink"] = drink
-        food = _first_value(_FOOD, sentence)
-        if food:
-            facts["favorite_food"] = food
-        if not _CONDITIONAL.match(sentence):
-            pet = _first_value(_PET, sentence)
-            if pet:
-                facts["pet"] = pet
+            candidates.append(("interests", interests, CONF_EXPLICIT))
+    return candidates
+
+
+def extract_profile_updates(message: str, min_confidence: float = DEFAULT_MIN_CONFIDENCE) -> dict[str, str]:
+    """Tách fact ổn định từ câu khẳng định của user; bỏ câu hỏi, câu điều kiện và nhiễu.
+
+    Chỉ giữ ứng viên có confidence >= `min_confidence` (bonus B1). Trong cùng một message,
+    fact hợp lệ xuất hiện sau thắng (correction "giờ chuyển sang ..."); field danh sách được gộp.
+    """
+
+    facts: dict[str, str] = {}
+    for key, value, confidence in extract_profile_candidates(message):
+        if confidence < min_confidence:
+            continue
+        facts[key] = merge_fact_value(key, facts.get(key), value) if key in LIST_FIELDS else value
     return facts
 
 

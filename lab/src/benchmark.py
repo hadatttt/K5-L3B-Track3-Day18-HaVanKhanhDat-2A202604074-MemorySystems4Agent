@@ -144,7 +144,9 @@ def format_rows(rows: list[BenchmarkRow]) -> str:
     return "\n".join(lines)
 
 
-def run_suite(title: str, conversations: list[dict[str, Any]], config) -> list[BenchmarkRow]:
+def run_suite(
+    title: str, conversations: list[dict[str, Any]], config, decay_after: int | None = None
+) -> list[BenchmarkRow]:
     """Mỗi agent có state tạm riêng, sạch; tự dọn khi xong."""
 
     rows = []
@@ -152,8 +154,19 @@ def run_suite(title: str, conversations: list[dict[str, Any]], config) -> list[B
         with tempfile.TemporaryDirectory(prefix=f"day18-{name.lower()}-") as tmp:
             suite_config = replace(config, state_dir=Path(tmp))
             agent = cls(suite_config, force_offline=True)
+            if decay_after and hasattr(agent, "decay_after_turns"):
+                agent.decay_after_turns = decay_after  # bonus B2, chỉ khi bật cờ
             rows.append(run_agent_benchmark(name, agent, conversations, suite_config))
     return rows
+
+
+def _parse_args(argv: list[str] | None = None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Day18 memory benchmark (offline).")
+    parser.add_argument("--confidence", type=float, default=None, help="B1: override confidence_threshold")
+    parser.add_argument("--decay-after", type=int, default=None, help="B2: bật memory decay sau N lượt")
+    return parser.parse_args(argv)
 
 
 def main() -> None:
@@ -176,7 +189,10 @@ def main() -> None:
     - Compactions
     """
 
+    args = _parse_args()
     config = load_config(Path(__file__).resolve().parents[2])
+    if args.confidence is not None:
+        config = replace(config, confidence_threshold=args.confidence)
 
     suites = (
         ("Standard benchmark", "conversations.json"),
@@ -184,13 +200,15 @@ def main() -> None:
     )
     print(
         f"Config: compact_threshold_tokens={config.compact_threshold_tokens}, "
-        f"compact_keep_messages={config.compact_keep_messages}, mode=offline"
+        f"compact_keep_messages={config.compact_keep_messages}, "
+        f"confidence_threshold={config.confidence_threshold}, "
+        f"decay_after_turns={args.decay_after or 'off'}, mode=offline"
     )
     for title, filename in suites:
         conversations = load_conversations(config.data_dir / filename)
         turns = sum(len(c.get("turns", [])) for c in conversations)
         questions = sum(len(c.get("recall_questions", [])) for c in conversations)
-        rows = run_suite(title, conversations, config)
+        rows = run_suite(title, conversations, config, args.decay_after)
         print(f"\n## {title} ({len(conversations)} conversations, {turns} turns, {questions} recall questions)\n")
         print(format_rows(rows))
 

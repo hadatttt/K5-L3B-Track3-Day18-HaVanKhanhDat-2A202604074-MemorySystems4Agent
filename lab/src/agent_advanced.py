@@ -43,6 +43,13 @@ class AdvancedAgent:
         self.thread_tokens: dict[str, int] = {}
         self.thread_prompt_tokens: dict[str, int] = {}
 
+        # Bonus B2 — memory decay theo đồng hồ logic (số lượt của user), tắt mặc định.
+        # Fact không được nhắc lại quá `decay_after_turns` lượt sẽ bị xoá khỏi User.md, trừ khi
+        # đã được xác nhận >= `decay_protect_seen` lần hoặc thuộc `decay_protected_fields`.
+        self.decay_after_turns: int | None = None
+        self.decay_protect_seen = 2
+        self.decay_protected_fields = {"name"}
+
         # (Tuỳ chọn, bonus) bật live mode khi config cho phép, ví dụ:
         # if not force_offline and self.config.live_mode:
         #     self.langchain_agent = self._maybe_build_langchain_agent()
@@ -85,7 +92,10 @@ class AdvancedAgent:
         """
 
         # 1-2. Fact ổn định -> User.md trên đĩa (fact mới thay fact cũ cùng field).
-        changed = self.profile_store.upsert_facts(user_id, extract_profile_updates(message))
+        # Bonus B1: chỉ ghi fact có confidence >= config.confidence_threshold.
+        updates = extract_profile_updates(message, self.config.confidence_threshold)
+        changed = self.profile_store.upsert_facts(user_id, updates)
+        decayed = self._apply_decay(user_id, set(updates))
         # 3. Short-term + compact memory theo thread.
         self.compact_memory.append(thread_id, "user", message)
         # 4. Prompt load = system + User.md + summary + recent (đã gồm user hiện tại).
@@ -106,8 +116,34 @@ class AdvancedAgent:
             "response": response,
             "prompt_tokens": prompt_tokens,
             "profile_updates": changed,
+            "decayed": decayed,
             "mode": "offline",
         }
+
+    def _apply_decay(self, user_id: str, mentioned: set[str]) -> list[str]:
+        """Bonus B2: cập nhật meta (lượt, số lần xác nhận) và xoá fact đã 'nguội'."""
+
+        if not self.decay_after_turns:
+            return []
+        meta = self.profile_store.read_meta(user_id)
+        meta["turn"] = int(meta.get("turn", 0)) + 1
+        turn = meta["turn"]
+        tracked = meta.setdefault("facts", {})
+        for key in self.profile_store.facts(user_id):
+            entry = tracked.setdefault(key, {"seen": 0, "last": turn})
+            if key in mentioned:
+                entry["seen"] += 1
+                entry["last"] = turn
+        decayed = []
+        for key, entry in list(tracked.items()):
+            stale = turn - entry["last"] > self.decay_after_turns
+            protected = key in self.decay_protected_fields or entry["seen"] >= self.decay_protect_seen
+            if stale and not protected:
+                self.profile_store.delete_fact(user_id, key)
+                del tracked[key]
+                decayed.append(key)
+        self.profile_store.write_meta(user_id, meta)
+        return decayed
 
     def _estimate_prompt_context_tokens(self, user_id: str, thread_id: str) -> int:
         """TODO CP3: estimate the context carried into one turn.
